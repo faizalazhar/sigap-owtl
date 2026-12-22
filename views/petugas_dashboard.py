@@ -16,6 +16,7 @@ from database import (
     label_unknown_cluster,
     update_single_report,
 )
+from styles import render_raw_html
 
 
 def _build_ops_map(df: pd.DataFrame) -> go.Figure:
@@ -48,7 +49,7 @@ def render_petugas_dashboard(id_petugas: str, active_model_rec: dict) -> None:
     versi_model = active_model_rec.get("versi", "v1.0-p82")
     ambang = active_model_rec.get("ambang_energy", -3.8539)
 
-    st.markdown(
+    render_raw_html(
         f"""
         <div class="ops-banner">
             <div>
@@ -60,8 +61,7 @@ def render_petugas_dashboard(id_petugas: str, active_model_rec: dict) -> None:
             </div>
             <span class="ops-badge">LIVE MONITORING</span>
         </div>
-        """,
-        unsafe_allow_html=True,
+        """
     )
 
     df_all = fetch_joined_reports()

@@ -12,6 +12,7 @@ import streamlit as st
 from data_store import RESEARCH_METRICS, TEAM_MEMBERS
 from database import fetch_joined_reports, fetch_table_df
 from model_engine import predict_texts
+from styles import render_raw_html
 
 
 def _build_energy_gauge(energy: float, threshold: float) -> go.Figure:
@@ -44,14 +45,13 @@ def _build_energy_gauge(energy: float, threshold: float) -> go.Figure:
 
 def render_pengembang_lab(bundle, threshold_val: float, temperature_val: float) -> None:
     """Merender workspace penelitian lengkap untuk pengembang model."""
-    st.markdown(
+    render_raw_html(
         """
         <div class="dev-banner">
             <h2>🔬 SIGAP-OWTL Developer &amp; Research Workbench</h2>
             <p>Evaluasi XLM-RoBERTa + Free Energy OWML, Kalibrasi Ambang Batas, Uji Batch Dataset, &amp; Inspeksi Basis Data 6 Tabel.</p>
         </div>
-        """,
-        unsafe_allow_html=True,
+        """
     )
 
     tab_inf, tab_bench, tab_batch, tab_db = st.tabs(

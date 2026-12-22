@@ -10,6 +10,7 @@ import streamlit as st
 from data_store import LOKASI_LAMPUNG
 from database import get_ticket_status, insert_report_with_prediction
 from model_engine import predict_texts
+from styles import render_raw_html
 
 QUICK_CHIPS = [
     ("🌊 Banjir / Evakuasi", "Air banjir mulai masuk pemukiman warga, beberapa lansia dan anak-anak butuh evakuasi segera."),
@@ -30,14 +31,13 @@ def _render_mini_map(lat: float, lon: float, label: str):
 
 def render_warga_portal(bundle, threshold_val: float, switch_role_cb) -> None:
     """Merender portal laporan warga yang ringkas, cepat, dan ramah mobile/PWA."""
-    st.markdown(
+    render_raw_html(
         """
         <div class="warga-hero">
             <h1>🚨 Lapor Cepat Bencana (SIGAP-OWTL)</h1>
             <p>Laporkan kejadian darurat di sekitar Anda dalam hitungan detik. Laporan langsung diteruskan ke BPBD &amp; Basarnas.</p>
         </div>
-        """,
-        unsafe_allow_html=True,
+        """
     )
 
     if "warga_draft_teks" not in st.session_state:
@@ -111,7 +111,7 @@ def render_warga_portal(bundle, threshold_val: float, switch_role_cb) -> None:
             if is_unk
             else "Laporan Anda sudah diklasifikasikan dan diteruskan ke antrean respons BPBD / Basarnas."
         )
-        st.markdown(
+        render_raw_html(
             f"""
             <div class="{card_cls}">
                 <div style="font-size:0.85rem;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;">
@@ -127,8 +127,7 @@ def render_warga_portal(bundle, threshold_val: float, switch_role_cb) -> None:
                 </div>
                 <div style="font-size:0.88rem;opacity:0.92;">{pesan_tindak}</div>
             </div>
-            """,
-            unsafe_allow_html=True,
+            """
         )
         with st.expander("🗺️ Lihat Titik Lokasi Laporan"):
             _render_mini_map(last_res["lat"], last_res["lon"], last_res["lokasi"])
