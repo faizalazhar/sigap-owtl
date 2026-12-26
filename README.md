@@ -2,9 +2,9 @@
 
 Aplikasi web **Streamlit** untuk penelitian **SIGAP-OWTL** (*Sistem Tanggap Darurat Bencana dan Prioritas Respons berbasis XLM-RoBERTa dan Open World Machine Learning*) dengan **3 tipe pengguna** dan gaya antarmuka berbeda:
 
-1. **📱 Masyarakat Umum (`?role=warga`)** — Portal laporan cepat bergaya **PWA responsif** (mobile & desktop), tanpa sidebar, tombol cepat 1-ketuk, isian sederhana, kartu nomor tiket instan, dan pelacakan status laporan.
-2. **🚨 BPBD & Basarnas (`?role=petugas`)** — **Command Center Dashboard** yang ringkas dan padat untuk pemantauan real-time, peta sebaran prioritas, antrean segera tanggap, validasi Klaster Unknown (OWML), penugasan tiket, dan audit log (`PIN demo: sigap123` atau tombol *Masuk Cepat*).
-3. **🔬 Pengembang & Peneliti (`?role=pengembang`)** — **Research & Evaluation Lab** lengkap untuk bedah logit/Energy/Softmax, simulasi sensitivitas ambang batas, benchmark Tahap 1 & 2, uji batch CSV + histogram Energy, dan inspeksi 6 tabel basis data SQLite (`Kode demo: dev-owtl` atau tombol *Masuk Cepat*).
+1. **📱 Masyarakat Umum (`?role=warga`)** — Portal laporan cepat bergaya **PWA responsif** (mobile & desktop), tanpa login/auth, tanpa sidebar, tombol cepat 1-ketuk, isian sederhana, kartu nomor tiket instan, dan pelacakan status laporan.
+2. **🚨 BPBD & Basarnas (`?role=petugas`)** — **Command Center Dashboard** yang ringkas dan padat untuk pemantauan real-time, peta sebaran prioritas, antrean segera tanggap, validasi Klaster Unknown (OWML), penugasan tiket, dan audit log (dilindungi login username & password).
+3. **🔬 Admin & Pengembang (`?role=pengembang`)** — **Admin & Research Lab** lengkap untuk bedah logit/Energy/Softmax, simulasi sensitivitas ambang batas, benchmark Tahap 1 & 2, uji batch CSV + histogram Energy, inspeksi 6 tabel basis data SQLite, serta manajemen akun Petugas & Admin (dilindungi login Admin).
 
 ## Struktur Proyek
 

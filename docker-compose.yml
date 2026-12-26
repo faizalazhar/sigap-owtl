@@ -1,0 +1,35 @@
+services:
+  sigap-owtl:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        TORCH_INDEX_URL: https://download.pytorch.org/whl/cpu
+    container_name: sigap-owtl
+    restart: unless-stopped
+    ports:
+      # Jika memakai reverse proxy (Nginx/Caddy) di VPS, ubah menjadi "127.0.0.1:8501:8501"
+      - "8501:8501"
+    environment:
+      SIGAP_DB_PATH: /app/data/sigap_owtl.db
+      SIGAP_MODEL_DIR: /app/model_sigap_final
+      SIGAP_ADMIN_USERNAME: ${SIGAP_ADMIN_USERNAME:-admin}
+      SIGAP_ADMIN_PASSWORD: ${SIGAP_ADMIN_PASSWORD:-}
+      SIGAP_BPBD_USERNAME: ${SIGAP_BPBD_USERNAME:-bpbd}
+      SIGAP_BPBD_PASSWORD: ${SIGAP_BPBD_PASSWORD:-}
+      SIGAP_BASARNAS_USERNAME: ${SIGAP_BASARNAS_USERNAME:-basarnas}
+      SIGAP_BASARNAS_PASSWORD: ${SIGAP_BASARNAS_PASSWORD:-}
+    volumes:
+      # Persistensi database SQLite lintas restart/rebuild container
+      - sigap_data:/app/data
+      # Opsional: letakkan folder model_sigap_final di host VPS untuk mengaktifkan XLM-RoBERTa asli.
+      # Jika folder kosong/belum ada model, aplikasi otomatis berjalan di Mode Simulasi UI.
+      - ./model_sigap_final:/app/model_sigap_final:ro
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  sigap_data:

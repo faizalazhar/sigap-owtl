@@ -8,18 +8,23 @@ Lapisan basis data SQLite untuk SIGAP-OWTL sesuai rancangan Slide 11 & Slide 13:
 6. registri_model
 """
 
+import os
 import sqlite3
 from datetime import datetime
 from typing import Dict, List, Optional
 
 import pandas as pd
 
+from auth import hash_password, verify_password
 from data_store import DEFAULT_ENERGY_THRESHOLD, INITIAL_REPORTS
 
-DEFAULT_DB_PATH = "sigap_owtl.db"
+DEFAULT_DB_PATH = os.getenv("SIGAP_DB_PATH", "sigap_owtl.db")
 
 
 def get_connection(db_path: str = DEFAULT_DB_PATH) -> sqlite3.Connection:
+    db_dir = os.path.dirname(db_path)
+    if db_dir:
+        os.makedirs(db_dir, exist_ok=True)
     conn = sqlite3.connect(db_path, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON;")
@@ -90,6 +95,17 @@ def init_database(db_path: str = DEFAULT_DB_PATH) -> None:
                 aksi TEXT NOT NULL,
                 waktu TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS pengguna (
+                id_user INTEGER PRIMARY KEY AUTOINCREMENT,
+                username TEXT UNIQUE NOT NULL,
+                password_hash TEXT NOT NULL,
+                nama_lengkap TEXT NOT NULL,
+                role TEXT NOT NULL CHECK (role IN ('petugas', 'pengembang')),
+                unit TEXT NOT NULL,
+                aktif INTEGER NOT NULL DEFAULT 1,
+                waktu_dibuat TEXT NOT NULL
+            );
             """
         )
 
@@ -154,6 +170,52 @@ def init_database(db_path: str = DEFAULT_DB_PATH) -> None:
                 )
 
             _sync_unknown_cluster(conn)
+
+        _seed_auth_users(conn)
+
+
+def _seed_auth_users(conn: sqlite3.Connection) -> None:
+    """Membuat akun awal dari environment variable jika password tersedia dan akun belum ada."""
+    bootstrap_specs = [
+        (
+            os.getenv("SIGAP_ADMIN_USERNAME", "admin").strip(),
+            os.getenv("SIGAP_ADMIN_PASSWORD", ""),
+            "Administrator SIGAP-OWTL",
+            "pengembang",
+            "Admin-SIGAP",
+        ),
+        (
+            os.getenv("SIGAP_BPBD_USERNAME", "bpbd").strip(),
+            os.getenv("SIGAP_BPBD_PASSWORD", ""),
+            "Petugas BPBD Lampung",
+            "petugas",
+            "BPBD-Lampung-01",
+        ),
+        (
+            os.getenv("SIGAP_BASARNAS_USERNAME", "basarnas").strip(),
+            os.getenv("SIGAP_BASARNAS_PASSWORD", ""),
+            "Petugas Basarnas Lampung",
+            "petugas",
+            "Basarnas-Lampung-02",
+        ),
+    ]
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    for username, raw_password, nama_lengkap, role, unit in bootstrap_specs:
+        if not username or not raw_password.strip():
+            continue
+        exists = conn.execute(
+            "SELECT 1 FROM pengguna WHERE username = ?",
+            (username.lower(),),
+        ).fetchone()
+        if exists:
+            continue
+        conn.execute(
+            """
+            INSERT INTO pengguna (username, password_hash, nama_lengkap, role, unit, aktif, waktu_dibuat)
+            VALUES (?, ?, ?, ?, ?, 1, ?)
+            """,
+            (username.lower(), hash_password(raw_password), nama_lengkap, role, unit, now_str),
+        )
 
 
 def _sync_unknown_cluster(conn: sqlite3.Connection) -> None:
@@ -457,3 +519,119 @@ def fetch_table_df(table_name: str, db_path: str = DEFAULT_DB_PATH) -> pd.DataFr
         raise ValueError(f"Tabel tidak dikenal: {table_name}")
     with get_connection(db_path) as conn:
         return pd.read_sql_query(f"SELECT * FROM {table_name}", conn)
+
+
+def count_users_by_role(role: Optional[str] = None, db_path: str = DEFAULT_DB_PATH) -> int:
+    with get_connection(db_path) as conn:
+        if role:
+            row = conn.execute(
+                "SELECT COUNT(*) FROM pengguna WHERE role = ? AND aktif = 1",
+                (role,),
+            ).fetchone()
+        else:
+            row = conn.execute("SELECT COUNT(*) FROM pengguna WHERE aktif = 1").fetchone()
+        return int(row[0]) if row else 0
+
+
+def authenticate_user(
+    username: str,
+    password: str,
+    allowed_roles: Optional[List[str]] = None,
+    db_path: str = DEFAULT_DB_PATH,
+) -> Optional[Dict]:
+    """Memverifikasi kredensial pengguna aktif dan mengembalikan profil tanpa password_hash."""
+    clean_username = username.strip().lower()
+    if not clean_username or not password:
+        return None
+
+    with get_connection(db_path) as conn:
+        row = conn.execute(
+            """
+            SELECT id_user, username, password_hash, nama_lengkap, role, unit, aktif
+            FROM pengguna
+            WHERE username = ?
+            """,
+            (clean_username,),
+        ).fetchone()
+
+    if not row or not row["aktif"]:
+        return None
+    if allowed_roles and row["role"] not in allowed_roles:
+        return None
+    if not verify_password(password, row["password_hash"]):
+        return None
+
+    return {
+        "id_user": row["id_user"],
+        "username": row["username"],
+        "nama_lengkap": row["nama_lengkap"],
+        "role": row["role"],
+        "unit": row["unit"],
+    }
+
+
+def create_user(
+    username: str,
+    password: str,
+    nama_lengkap: str,
+    role: str,
+    unit: str,
+    db_path: str = DEFAULT_DB_PATH,
+) -> None:
+    clean_username = username.strip().lower()
+    if not clean_username:
+        raise ValueError("Username tidak boleh kosong.")
+    if len(password) < 8:
+        raise ValueError("Password minimal 8 karakter.")
+    if role not in ("petugas", "pengembang"):
+        raise ValueError("Role tidak valid.")
+
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    with get_connection(db_path) as conn:
+        try:
+            conn.execute(
+                """
+                INSERT INTO pengguna (username, password_hash, nama_lengkap, role, unit, aktif, waktu_dibuat)
+                VALUES (?, ?, ?, ?, ?, 1, ?)
+                """,
+                (
+                    clean_username,
+                    hash_password(password),
+                    nama_lengkap.strip() or clean_username,
+                    role,
+                    unit.strip() or "BPBD-Lampung-01",
+                    now_str,
+                ),
+            )
+        except sqlite3.IntegrityError as exc:
+            raise ValueError(f"Username `{clean_username}` sudah terdaftar.") from exc
+
+
+def list_users(db_path: str = DEFAULT_DB_PATH) -> pd.DataFrame:
+    with get_connection(db_path) as conn:
+        return pd.read_sql_query(
+            """
+            SELECT id_user, username, nama_lengkap, role, unit, aktif, waktu_dibuat
+            FROM pengguna
+            ORDER BY id_user ASC
+            """,
+            conn,
+        )
+
+
+def update_user_password(id_user: int, new_password: str, db_path: str = DEFAULT_DB_PATH) -> None:
+    if len(new_password) < 8:
+        raise ValueError("Password baru minimal 8 karakter.")
+    with get_connection(db_path) as conn:
+        conn.execute(
+            "UPDATE pengguna SET password_hash = ? WHERE id_user = ?",
+            (hash_password(new_password), id_user),
+        )
+
+
+def set_user_active(id_user: int, aktif: bool, db_path: str = DEFAULT_DB_PATH) -> None:
+    with get_connection(db_path) as conn:
+        conn.execute(
+            "UPDATE pengguna SET aktif = ? WHERE id_user = ?",
+            (1 if aktif else 0, id_user),
+        )

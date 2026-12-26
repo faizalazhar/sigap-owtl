@@ -1,14 +1,19 @@
 """
 SIGAP-OWTL: Router Multi-User (3 Tipe Pengguna dengan Gaya & UX Berbeda)
-1. pengembang : Lab Evaluasi & Riset Model (Kompleks & Analitis)
-2. petugas    : Dashboard Operasional BPBD & Basarnas (Ringkas & Padat)
-3. warga      : Portal Laporan Masyarakat Umum (Responsive PWA Mobile-First)
+1. pengembang : Admin & Lab Evaluasi Model (Kompleks & Analitis, Full Auth)
+2. petugas    : Dashboard Operasional BPBD & Basarnas (Ringkas & Padat, Full Auth)
+3. warga      : Portal Laporan Masyarakat Umum (Responsive PWA Mobile-First, Tanpa Auth)
 """
+
+import os
 
 import streamlit as st
 
 from data_store import DEFAULT_ENERGY_THRESHOLD, TEAM_MEMBERS
 from database import (
+    authenticate_user,
+    count_users_by_role,
+    create_user,
     get_active_model_record,
     init_database,
     reset_database,
@@ -23,12 +28,7 @@ from views.warga_portal import render_warga_portal
 ROLE_LABELS = {
     "warga": "📱 Masyarakat Umum (Portal Warga PWA)",
     "petugas": "🚨 BPBD & Basarnas (Dashboard Ops)",
-    "pengembang": "🔬 Pengembang (Evaluasi & Riset)",
-}
-
-DEMO_PINS = {
-    "petugas": "sigap123",
-    "pengembang": "dev-owtl",
+    "pengembang": "🔬 Admin & Pengembang (Lab & Manajemen)",
 }
 
 st.set_page_config(
@@ -52,18 +52,29 @@ def _init_session():
     elif qp_role in ROLE_LABELS and qp_role != st.session_state.active_role:
         st.session_state.active_role = qp_role
 
-    if "auth_petugas" not in st.session_state:
-        st.session_state.auth_petugas = False
-    if "auth_pengembang" not in st.session_state:
-        st.session_state.auth_pengembang = False
+    if "auth_user" not in st.session_state:
+        st.session_state.auth_user = None
     if "id_petugas" not in st.session_state:
         st.session_state.id_petugas = "BPBD-Lampung-01"
     if "model_dir" not in st.session_state:
-        st.session_state.model_dir = "./model_sigap_final"
+        st.session_state.model_dir = os.getenv("SIGAP_MODEL_DIR", "./model_sigap_final")
     if "threshold_val" not in st.session_state:
         st.session_state.threshold_val = DEFAULT_ENERGY_THRESHOLD
     if "temperature_val" not in st.session_state:
         st.session_state.temperature_val = 1.0
+
+
+def _is_authorized(role: str) -> bool:
+    if role == "warga":
+        return True
+    user = st.session_state.get("auth_user")
+    if not user:
+        return False
+    if role == "petugas":
+        return user.get("role") in ("petugas", "pengembang")
+    if role == "pengembang":
+        return user.get("role") == "pengembang"
+    return False
 
 
 def _switch_role(new_role: str):
@@ -72,55 +83,101 @@ def _switch_role(new_role: str):
     st.rerun()
 
 
+def _logout():
+    st.session_state.auth_user = None
+    st.rerun()
+
+
+def _render_initial_admin_setup():
+    """Form pembuatan akun Admin pertama jika belum ada akun pengembang di database."""
+    st.markdown("### 🛡️ Setup Akun Admin Pertama")
+    st.info(
+        "Belum ada akun Admin terdaftar di basis data. "
+        "Buat akun Admin utama terlebih dahulu untuk mengamankan akses panel Admin & pengelolaan akun BPBD/Basarnas."
+    )
+    with st.form("setup_initial_admin"):
+        username = st.text_input("Username Admin", value="admin")
+        nama_lengkap = st.text_input("Nama Lengkap", value="Administrator SIGAP-OWTL")
+        password = st.text_input("Password (min. 8 karakter)", type="password")
+        confirm_password = st.text_input("Konfirmasi Password", type="password")
+        buat = st.form_submit_button("✅ Buat Akun Admin", type="primary", use_container_width=True)
+
+    if buat:
+        if password != confirm_password:
+            st.error("Konfirmasi password tidak cocok.")
+            return
+        try:
+            create_user(
+                username=username,
+                password=password,
+                nama_lengkap=nama_lengkap,
+                role="pengembang",
+                unit="Admin-SIGAP",
+            )
+            user = authenticate_user(username, password, allowed_roles=["pengembang"])
+            st.session_state.auth_user = user
+            st.success("Akun Admin berhasil dibuat.")
+            st.rerun()
+        except ValueError as exc:
+            st.error(str(exc))
+
+
 def _render_role_gate(role: str):
-    """Gerbang autentikasi ringan untuk Petugas (BPBD/Basarnas) dan Pengembang."""
-    if role == "petugas":
+    """Gerbang autentikasi penuh berbasis username & password untuk Petugas dan Admin."""
+    current_user = st.session_state.get("auth_user")
+
+    if role == "pengembang" and count_users_by_role("pengembang") == 0:
+        _render_initial_admin_setup()
+    elif role == "petugas":
         st.markdown("### 🚨 Login Operasional BPBD & Basarnas")
-        st.caption(f"Mode demo aktif — PIN default: `{DEMO_PINS['petugas']}` (atau gunakan tombol Masuk Cepat).")
+        st.caption("Masuk menggunakan akun resmi Petugas BPBD / Basarnas atau Admin.")
+        if count_users_by_role() == 0:
+            st.warning(
+                "Belum ada akun terdaftar. Hubungi Admin atau atur akun awal melalui halaman Admin / environment variable."
+            )
         with st.form("login_petugas"):
-            unit = st.selectbox("Pilih Unit / Instansi", ["BPBD-Lampung-01", "Basarnas-Lampung-02"])
-            pin = st.text_input("PIN Petugas", type="password", placeholder="Masukkan PIN...")
-            c1, c2 = st.columns(2)
-            masuk = c1.form_submit_button("🔐 Masuk Dashboard", type="primary", use_container_width=True)
-            demo_btn = c2.form_submit_button("⚡ Masuk Cepat (Demo)", use_container_width=True)
+            username = st.text_input("Username", placeholder="Masukkan username...")
+            password = st.text_input("Password", type="password", placeholder="Masukkan password...")
+            masuk = st.form_submit_button("🔐 Masuk Dashboard", type="primary", use_container_width=True)
 
         if masuk:
-            if pin == DEMO_PINS["petugas"]:
-                st.session_state.id_petugas = unit
-                st.session_state.auth_petugas = True
+            user = authenticate_user(username, password, allowed_roles=["petugas", "pengembang"])
+            if user:
+                st.session_state.auth_user = user
+                st.session_state.id_petugas = user["unit"]
                 st.rerun()
             else:
-                st.error("PIN salah. Gunakan `sigap123` untuk demo.")
-        elif demo_btn:
-            st.session_state.id_petugas = unit
-            st.session_state.auth_petugas = True
-            st.rerun()
+                st.error("Username atau password salah, atau akun tidak aktif.")
 
     elif role == "pengembang":
-        st.markdown("### 🔬 Login Pengembang & Peneliti Model")
-        st.caption(f"Mode demo aktif — Kode akses default: `{DEMO_PINS['pengembang']}`.")
+        st.markdown("### 🔬 Login Admin & Pengembang")
+        if current_user and current_user.get("role") != "pengembang":
+            st.info(
+                f"Anda saat ini masuk sebagai `{current_user['username']}` ({current_user['unit']}). "
+                "Silakan login dengan akun Admin untuk mengakses halaman ini."
+            )
         with st.form("login_pengembang"):
-            kode = st.text_input("Kode Akses Lab", type="password", placeholder="Masukkan kode akses...")
-            c1, c2 = st.columns(2)
-            masuk = c1.form_submit_button("🔐 Buka Lab Riset", type="primary", use_container_width=True)
-            demo_btn = c2.form_submit_button("⚡ Masuk Cepat (Demo)", use_container_width=True)
+            username = st.text_input("Username Admin", placeholder="Masukkan username admin...")
+            password = st.text_input("Password", type="password", placeholder="Masukkan password...")
+            masuk = st.form_submit_button("🔐 Masuk Panel Admin", type="primary", use_container_width=True)
 
         if masuk:
-            if kode == DEMO_PINS["pengembang"]:
-                st.session_state.auth_pengembang = True
+            user = authenticate_user(username, password, allowed_roles=["pengembang"])
+            if user:
+                st.session_state.auth_user = user
                 st.rerun()
             else:
-                st.error("Kode akses salah. Gunakan `dev-owtl` untuk demo.")
-        elif demo_btn:
-            st.session_state.auth_pengembang = True
-            st.rerun()
+                st.error("Username atau password salah, atau akun bukan Admin.")
 
     if st.button("⬅️ Kembali ke Portal Warga"):
         _switch_role("warga")
 
 
-def _render_sidebar(role: str, bundle, active_model_rec: dict):
-    """Sidebar khusus Petugas dan Pengembang (tersembunyi pada Portal Warga PWA)."""
+def _render_sidebar(role: str, bundle):
+    """Sidebar khusus Petugas dan Admin (kontrol sensitif hanya tampil setelah login)."""
+    authorized = _is_authorized(role)
+    auth_user = st.session_state.get("auth_user")
+
     with st.sidebar:
         st.markdown("### 🔀 Pindah Tipe User")
         pilihan = st.radio(
@@ -133,22 +190,31 @@ def _render_sidebar(role: str, bundle, active_model_rec: dict):
         if pilihan != role:
             _switch_role(pilihan)
 
+        if not authorized:
+            st.divider()
+            st.caption("Silakan login untuk mengakses menu operasional.")
+            return
+
         st.divider()
         st.caption(
+            f"**Akun Aktif:** `{auth_user['username']}`\n\n"
+            f"**Unit:** `{auth_user['unit']}`\n\n"
             f"**Status Model:** {'🟢 XLM-RoBERTa Aktif' if bundle.mode == 'model' else '🟡 Simulasi UI'}\n\n"
             f"**Ambang Energy:** `{st.session_state.threshold_val:.4f}`"
         )
 
         if role == "petugas":
             st.divider()
-            st.session_state.id_petugas = st.selectbox(
-                "Unit Petugas Aktif",
-                options=["BPBD-Lampung-01", "Basarnas-Lampung-02"],
-                index=0 if "BPBD" in st.session_state.id_petugas else 1,
-            )
+            if auth_user["role"] == "pengembang":
+                unit_options = ["BPBD-Lampung-01", "Basarnas-Lampung-02", "Admin-SIGAP"]
+                cur_unit = st.session_state.id_petugas
+                idx = unit_options.index(cur_unit) if cur_unit in unit_options else 0
+                st.session_state.id_petugas = st.selectbox("Unit Petugas Aktif", options=unit_options, index=idx)
+            else:
+                st.session_state.id_petugas = auth_user["unit"]
+
             if st.button("🚪 Keluar Sesi Petugas", use_container_width=True):
-                st.session_state.auth_petugas = False
-                _switch_role("warga")
+                _logout()
 
         elif role == "pengembang":
             st.divider()
@@ -176,9 +242,8 @@ def _render_sidebar(role: str, bundle, active_model_rec: dict):
             if st.button("🔄 Reset Basis Data (sigap_owtl.db)", use_container_width=True):
                 reset_database()
                 st.rerun()
-            if st.button("🚪 Keluar Lab Pengembang", use_container_width=True):
-                st.session_state.auth_pengembang = False
-                _switch_role("warga")
+            if st.button("🚪 Keluar Panel Admin", use_container_width=True):
+                _logout()
 
         st.divider()
         with st.expander("👥 Tim Peneliti SIGAP-OWTL"):
@@ -198,23 +263,24 @@ def main():
         render_warga_portal(bundle=bundle, threshold_val=st.session_state.threshold_val, switch_role_cb=_switch_role)
         return
 
-    _render_sidebar(role, bundle, active_model_rec)
+    _render_sidebar(role, bundle)
 
     if role == "petugas":
-        if not st.session_state.auth_petugas:
+        if not _is_authorized("petugas"):
             _render_role_gate("petugas")
             return
         render_petugas_dashboard(id_petugas=st.session_state.id_petugas, active_model_rec=active_model_rec)
         return
 
     if role == "pengembang":
-        if not st.session_state.auth_pengembang:
+        if not _is_authorized("pengembang"):
             _render_role_gate("pengembang")
             return
         render_pengembang_lab(
             bundle=bundle,
             threshold_val=st.session_state.threshold_val,
             temperature_val=st.session_state.temperature_val,
+            current_user=st.session_state.auth_user,
         )
 
 

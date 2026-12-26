@@ -149,9 +149,9 @@ def render_warga_portal(bundle, threshold_val: float, switch_role_cb) -> None:
             )
 
     st.caption("📱 Tips PWA: Gunakan menu browser *Add to Home Screen* / *Install App* untuk memasang portal ini di ponsel.")
-    with st.expander("🔐 Akses Portal Petugas / Pengembang"):
+    with st.expander("🔐 Login Petugas / Admin"):
         b1, b2 = st.columns(2)
-        if b1.button("Masuk Portal BPBD / Basarnas", use_container_width=True):
+        if b1.button("Login BPBD / Basarnas", use_container_width=True):
             switch_role_cb("petugas")
-        if b2.button("Masuk Lab Pengembang", use_container_width=True):
+        if b2.button("Login Admin / Pengembang", use_container_width=True):
             switch_role_cb("pengembang")

@@ -9,7 +9,7 @@ APP_SUBTITLE = "Sistem Tanggap Darurat Bencana dan Prioritas Respons Berbasis XL
 TEAM_MEMBERS = [
     {"nama": "Murnia Lestari", "nim": "26.55.1957"},
     {"nama": "Billy Kristian", "nim": "26.55.1025"},
-    {"nama": "Faiz Azhar", "nim": "26.55.1028"},
+    {"nama": "Faiz Al Azhar", "nim": "26.55.1028"},
     {"nama": "Muhammad Saiful Aji", "nim": "26.55.1972"},
 ]
 

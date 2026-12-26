@@ -10,7 +10,14 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from data_store import RESEARCH_METRICS, TEAM_MEMBERS
-from database import fetch_joined_reports, fetch_table_df
+from database import (
+    create_user,
+    fetch_joined_reports,
+    fetch_table_df,
+    list_users,
+    set_user_active,
+    update_user_password,
+)
 from model_engine import predict_texts
 from styles import render_raw_html
 
@@ -43,23 +50,24 @@ def _build_energy_gauge(energy: float, threshold: float) -> go.Figure:
     return fig
 
 
-def render_pengembang_lab(bundle, threshold_val: float, temperature_val: float) -> None:
-    """Merender workspace penelitian lengkap untuk pengembang model."""
+def render_pengembang_lab(bundle, threshold_val: float, temperature_val: float, current_user: dict = None) -> None:
+    """Merender workspace penelitian lengkap dan manajemen akun untuk Admin/Pengembang."""
     render_raw_html(
         """
         <div class="dev-banner">
-            <h2>🔬 SIGAP-OWTL Developer &amp; Research Workbench</h2>
-            <p>Evaluasi XLM-RoBERTa + Free Energy OWML, Kalibrasi Ambang Batas, Uji Batch Dataset, &amp; Inspeksi Basis Data 6 Tabel.</p>
+            <h2>🔬 SIGAP-OWTL Admin &amp; Developer Workbench</h2>
+            <p>Evaluasi XLM-RoBERTa + Free Energy OWML, Kalibrasi Ambang Batas, Inspeksi Basis Data, &amp; Manajemen Akun.</p>
         </div>
         """
     )
 
-    tab_inf, tab_bench, tab_batch, tab_db = st.tabs(
+    tab_inf, tab_bench, tab_batch, tab_db, tab_users = st.tabs(
         [
             "🧪 Bedah Inferensi & Sensitivitas Energy",
             "📊 Benchmark Tahap 1 & 2 (Slide 5 & 8)",
             "📂 Evaluasi Batch CSV",
             "🗄️ Inspeksi 6 Tabel DB & Retraining",
+            "👥 Manajemen Akun (Auth)",
         ]
     )
 
@@ -261,3 +269,91 @@ def render_pengembang_lab(bundle, threshold_val: float, temperature_val: float) 
             mime="text/csv",
             use_container_width=True,
         )
+
+    # ==========================================
+    # TAB 5: MANAJEMEN AKUN PETUGAS & ADMIN
+    # ==========================================
+    with tab_users:
+        st.markdown("**Daftar Akun Terdaftar (BPBD, Basarnas, & Admin)**")
+        df_users = list_users()
+        if not df_users.empty:
+            df_show = df_users.copy()
+            df_show["Status"] = df_show["aktif"].map({1: "Aktif", 0: "Nonaktif"})
+            st.dataframe(
+                df_show[["id_user", "username", "nama_lengkap", "role", "unit", "Status", "waktu_dibuat"]],
+                use_container_width=True,
+                hide_index=True,
+            )
+
+        c_u1, c_u2 = st.columns(2)
+        with c_u1:
+            st.markdown("**Tambah Akun Baru**")
+            with st.form("admin_create_user"):
+                new_username = st.text_input("Username")
+                new_nama = st.text_input("Nama Lengkap")
+                new_role = st.selectbox("Role", options=["petugas", "pengembang"])
+                new_unit = st.selectbox(
+                    "Unit / Instansi",
+                    options=["BPBD-Lampung-01", "Basarnas-Lampung-02", "Admin-SIGAP"],
+                )
+                new_pass = st.text_input("Password (min. 8 karakter)", type="password")
+                new_pass_confirm = st.text_input("Konfirmasi Password", type="password")
+                btn_create = st.form_submit_button("➕ Buat Akun", type="primary", use_container_width=True)
+
+            if btn_create:
+                if new_pass != new_pass_confirm:
+                    st.error("Konfirmasi password tidak cocok.")
+                else:
+                    try:
+                        create_user(
+                            username=new_username,
+                            password=new_pass,
+                            nama_lengkap=new_nama,
+                            role=new_role,
+                            unit=new_unit,
+                        )
+                        st.success(f"Akun `{new_username.strip().lower()}` berhasil ditambahkan.")
+                        st.rerun()
+                    except ValueError as exc:
+                        st.error(str(exc))
+
+        with c_u2:
+            st.markdown("**Ubah Password / Status Akun**")
+            if df_users.empty:
+                st.info("Belum ada akun.")
+            else:
+                user_options = {
+                    int(row["id_user"]): f"{row['username']} ({row['unit']} • {row['role']})"
+                    for _, row in df_users.iterrows()
+                }
+                sel_id = st.selectbox(
+                    "Pilih Akun",
+                    options=list(user_options.keys()),
+                    format_func=lambda k: user_options[k],
+                    key="admin_sel_user",
+                )
+                sel_row = df_users[df_users["id_user"] == sel_id].iloc[0]
+
+                with st.form("admin_reset_pass"):
+                    reset_pass = st.text_input("Password Baru (min. 8 karakter)", type="password")
+                    reset_pass_confirm = st.text_input("Konfirmasi Password Baru", type="password")
+                    btn_reset = st.form_submit_button("🔑 Simpan Password Baru", use_container_width=True)
+
+                if btn_reset:
+                    if reset_pass != reset_pass_confirm:
+                        st.error("Konfirmasi password baru tidak cocok.")
+                    else:
+                        try:
+                            update_user_password(sel_id, reset_pass)
+                            st.success(f"Password untuk `{sel_row['username']}` diperbarui.")
+                        except ValueError as exc:
+                            st.error(str(exc))
+
+                is_self = current_user is not None and int(current_user.get("id_user", -1)) == sel_id
+                currently_active = bool(sel_row["aktif"])
+                toggle_label = "🚫 Nonaktifkan Akun" if currently_active else "✅ Aktifkan Akun"
+                if st.button(toggle_label, disabled=is_self, use_container_width=True):
+                    set_user_active(sel_id, not currently_active)
+                    st.rerun()
+                if is_self:
+                    st.caption("Akun yang sedang dipakai login tidak dapat dinonaktifkan.")
